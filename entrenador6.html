@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+
+<html>
+<head>
+  <title>Entrenador Luis PRO 💪</title>
+</head>
+<body style="font-family: Arial; text-align: center; padding: 20px; background: #000; color: white;">
+
+  <h1>Entrenador 💪</h1>
+
+  <p>Tiempo (seg):</p>
+  <input id="tiempo" type="number" value="120">
+
+  <p>Reps:</p>
+  <input id="reps" type="number" value="15">
+
+  <p>Descanso (seg):</p>
+  <input id="descanso" type="number" value="60">
+
+  <p>Ejercicios:</p>
+  <input id="lista" type="text" value="Lagartijas,Sentadillas">
+
+  <p>Rondas:</p>
+  <input id="rondas" type="number" value="3">
+
+<br><br>
+
+  <input id="nombreRutina" placeholder="Nombre rutina">
+  <button onclick="guardarRutina()">Guardar</button>
+  <button onclick="cargarRutina()">Cargar</button>
+  <button onclick="eliminarRutina()">Eliminar</button>
+
+<br><br> <select id="listaRutinas"></select>
+
+<br><br>
+
+<button onclick="pantallaCompleta()" style="font-size:20px;">Pantalla Completa</button> <button onclick="iniciar()" style="font-size:30px;">START</button> <button onclick="pausar()" style="font-size:30px; background:orange;">PAUSA</button> <button onclick="continuar()" style="font-size:30px; background:green;">CONTINUAR</button>
+
+  <h2 id="estado"></h2>
+
+  <div>
+    <div id="tiempoTotal"></div>
+    <div id="tiempoRestante" style="font-size:50px;"></div>
+  </div>
+
+  <h1 id="ejercicio"></h1>
+  <h1 id="detalle"></h1>
+
+  <div style="width:100%; height:20px; background:#333;">
+    <div id="barra" style="height:100%; width:0%; background:#00ffcc;"></div>
+  </div>
+
+  <script>
+    let pausado = false;
+    let tiempoInicio = 0;
+    let tiempoPausaInicio = 0;
+    let tiempoPausadoTotal = 0;
+
+    function pantallaCompleta() {
+      document.documentElement.requestFullscreen();
+    }
+
+    function playTone(freq, duration=200) {
+      let ctx = new (window.AudioContext || window.webkitAudioContext)();
+      let osc = ctx.createOscillator();
+      osc.frequency.value = freq;
+      osc.connect(ctx.destination);
+      osc.start();
+      setTimeout(() => osc.stop(), duration);
+    }
+
+    function beepRep() { playTone(800, 100); }
+
+    function beepCountdown(step) {
+      if (step > 1) playTone(400, 150);
+      else playTone(900, 300);
+    }
+
+    function actualizarBarra(p) {
+      document.getElementById("barra").style.width = p + "%";
+    }
+
+    function formatearTiempo(s) {
+      let m = Math.floor(s / 60);
+      let sec = s % 60;
+      return (m<10?"0":"")+m+":"+(sec<10?"0":"")+sec;
+    }
+
+    function pausar() {
+      pausado = true;
+      tiempoPausaInicio = Date.now();
+      estado.innerText = "⏸ Pausado";
+    }
+
+    function continuar() {
+      pausado = false;
+      tiempoPausadoTotal += Date.now() - tiempoPausaInicio;
+      estado.innerText = "▶ Continuando";
+    }
+
+    async function countdown(nombre) {
+      for (let i=3;i>=0;i--) {
+        while(pausado) await new Promise(r=>setTimeout(r,200));
+        ejercicio.innerText = nombre;
+        detalle.innerText = i===0?"GO!":i;
+        beepCountdown(i);
+        await new Promise(r=>setTimeout(r,1000));
+      }
+    }
+
+    async function iniciar() {
+      tiempoInicio = Date.now();
+      tiempoPausadoTotal = 0;
+
+      let t = +tiempo.value;
+      let repsN = +reps.value;
+      let desc = +descanso.value;
+      let listaArr = lista.value.split(",");
+      let rds = +rondas.value;
+
+      let total = listaArr.length * rds * (t + desc);
+
+      let reloj = setInterval(()=>{
+        if(pausado) return;
+        let trans = Math.floor((Date.now()-tiempoInicio-tiempoPausadoTotal)/1000);
+        tiempoTotal.innerText = "Tiempo: "+formatearTiempo(trans);
+        tiempoRestante.innerText = formatearTiempo(Math.max(total-trans,0));
+      },1000);
+
+      for(let r=1;r<=rds;r++){
+        estado.innerText="Ronda "+r;
+
+        for(let e=0;e<listaArr.length;e++){
+          let nombre=listaArr[e].trim();
+          await countdown(nombre);
+
+          for(let i=1;i<=repsN;i++){
+            while(pausado) await new Promise(r=>setTimeout(r,200));
+            detalle.innerText=nombre+" ("+i+"/"+repsN+")";
+            actualizarBarra(i/repsN*100);
+            beepRep();
+            await new Promise(r=>setTimeout(r,t/repsN*1000));
+          }
+
+          if(!(e===listaArr.length-1 && r===rds)){
+            detalle.innerText="Descanso";
+            actualizarBarra(0);
+            await new Promise(r=>setTimeout(r,desc*1000));
+          }
+        }
+      }
+
+      clearInterval(reloj);
+      estado.innerText="🏁 TERMINADO";
+    }
+
+    function guardarRutina(){
+      let nombre=nombreRutina.value;
+      if(!nombre) return alert("Pon nombre");
+
+      let r=JSON.parse(localStorage.getItem("rutinas"))||{};
+      r[nombre]={tiempo:tiempo.value,reps:reps.value,descanso:descanso.value,lista:lista.value,rondas:rondas.value};
+      localStorage.setItem("rutinas",JSON.stringify(r));
+      actualizarLista();
+    }
+
+    function cargarRutina(){
+      let r=JSON.parse(localStorage.getItem("rutinas"))||{};
+      let sel=listaRutinas.value;
+      if(!r[sel]) return;
+      tiempo.value=r[sel].tiempo;
+      reps.value=r[sel].reps;
+      descanso.value=r[sel].descanso;
+      lista.value=r[sel].lista;
+      rondas.value=r[sel].rondas;
+    }
+
+    function eliminarRutina(){
+      let r=JSON.parse(localStorage.getItem("rutinas"))||{};
+      delete r[listaRutinas.value];
+      localStorage.setItem("rutinas",JSON.stringify(r));
+      actualizarLista();
+    }
+
+    function actualizarLista(){
+      let r=JSON.parse(localStorage.getItem("rutinas"))||{};
+      listaRutinas.innerHTML="";
+      for(let k in r){
+        let o=document.createElement("option");
+        o.value=k; o.textContent=k;
+        listaRutinas.appendChild(o);
+      }
+    }
+
+    window.onload=actualizarLista;
+  </script>
+
+</body>
+</html>
